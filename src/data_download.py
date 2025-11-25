@@ -11,7 +11,7 @@ def download_oasis(destination: Path):
     destination.mkdir(parents=True, exist_ok=True)
 
     # Small demo subset (not the full 90GB dataset!)
-    # This file contains several preprocessed MRI scans (~300 MB)
+    # This file contains several preprocessed MRI scans (~1.3 GB)
     url = "https://download.nrg.wustl.edu/data/oasis_cross-sectional_disc1.tar.gz"
 
     archive_path = destination / "oasis.tar.gz"

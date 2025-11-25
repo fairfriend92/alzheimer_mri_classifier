@@ -1,0 +1,143 @@
+import os
+import re
+import numpy as np
+import nibabel as nib # Used to open .hdr volumes 
+from glob import glob # Used to match characters when looking up files/dir 
+from pathlib import Path
+from scipy.ndimage import zoom
+from tqdm import tqdm # Used to show progress bar when analyzing subjects 
+import json # Used to save patient dataset
+
+'''
+    Reads from the patient profile the CDR value
+    and converts it into a label.
+'''
+def parse_metadata(txt_path):    
+    with open(txt_path, "r") as f:
+        text = f.read()
+
+    # Capture the CDR value within square brackets 
+    match = re.search(r"CDR:\s*([0-9.]*)", text)
+    if not match:
+        print(f"Couldnt find CDR value in {txt_path}")
+        return None
+
+    # Extract the CDR value from the match 
+    cdr_str = match.group(1).strip()
+    if cdr_str == "":
+        #print(f"CDR is blank in {txt_path}")
+        return None  # Missing value
+
+    cdr = float(cdr_str)
+    '''
+        Usually Alzheimer is indicated by CDR = 1.
+        Intermediate values such greater and equal
+        to CDR = 0.5 will be considered early onset 
+        and will be assigned the same label.
+    '''
+    label = 1 if cdr >= 0.5 else 0  
+    return label
+
+'''
+    Use nibabel to load a .hrd/.img volume. 
+    Choose the first volume availabe for a given
+    patient.
+'''
+def load_hdr_volume(subject_raw_dir):
+    hdr_files = glob(os.path.join(subject_raw_dir, "*.hdr"))
+    if not hdr_files:
+        print(f"Couldn't find hdr file in {subject_raw_dir}")
+        return None
+
+    hdr_path = hdr_files[0]
+    try:
+        img = nib.load(hdr_path)
+        volume = img.get_fdata()
+        return volume
+    except Exception as e:
+        print(f"Something went wrong when loading the hdr volume in {subject_raw_dir}")
+        print(e)
+        return None
+
+'''
+    Normalize and resample the 3D volume, then take a slice.
+'''
+def preprocess_volume(volume, target_shape=(128, 128, 128)):
+    # Normalize intensity
+    volume = volume.astype(np.float32)
+    volume = (volume - np.mean(volume)) / (np.std(volume) + 1e-6)
+
+    # Discard last dimension
+    if volume.ndim == 4 and volume.shape[-1] == 1:
+        volume = volume[..., 0]
+
+    # Resample 3D volume into standard 128x128x128 format 
+    zoom_factors = (
+        target_shape[0] / volume.shape[0],
+        target_shape[1] / volume.shape[1],
+        target_shape[2] / volume.shape[2],
+    )
+    volume_resampled = zoom(volume, zoom_factors)
+
+    # Extract mid slice out of axe 3 
+    mid_slice_idx = target_shape[2] // 2
+    slice_2d = volume_resampled[:, :, mid_slice_idx]
+
+    return slice_2d
+
+
+def preprocess_all(data_raw_dir="./data/raw/disc1", output_dir="./output/processed"):
+    os.makedirs(output_dir, exist_ok=True)
+
+    subjects = sorted([d for d in Path(data_raw_dir).glob("OAS1_*") if d.is_dir()])
+    dataset = []
+
+    for subject_dir in tqdm(subjects, desc="Processing subjects"):
+        session_name = subject_dir.name  # Ex. OAS1_0039_MR1
+        txt_path = subject_dir / f"{session_name}.txt"
+
+        if not txt_path.exists():
+            print(f"\nCouldn't find the txt file for patient {session_name}")
+            continue
+
+        # Parse metadata to get label
+        label = parse_metadata(txt_path)
+        if label is None:
+            #print(f"\nCouldn't extract label for patient {session_name}")
+            continue
+
+        # RAW folder
+        raw_dir = subject_dir / "RAW"
+        if not raw_dir.exists():
+            print(f"\nCouldn't find raw folder for patient {session_name}")
+            continue
+
+        # Load HDR volume
+        volume = load_hdr_volume(raw_dir)
+        if volume is None:
+            print(f"\nCouldn't load hdr volume for patient {session_name}")
+            continue
+
+        # Preprocessing
+        slice_2d = preprocess_volume(volume)
+
+        # Save slice
+        out_path = Path(output_dir) / f"{session_name}.npy"
+        np.save(out_path, slice_2d)
+
+        # Add entry to dataset index
+        dataset.append({
+            "id": session_name,
+            "path": str(out_path),
+            "label": label
+        })
+
+    # Save dataset.json
+    with open(Path(output_dir) / "dataset.json", "w") as f:
+        json.dump(dataset, f, indent=2)
+
+    print(f"Done! Saved {len(dataset)} subjects.")
+
+
+if __name__ == "__main__":
+    preprocess_all()
