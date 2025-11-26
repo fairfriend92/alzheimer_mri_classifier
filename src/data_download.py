@@ -12,7 +12,7 @@ def download_oasis(destination=Path("./data/raw"), n_discs=2):
         archive_path = destination / f"oasis_{disc_id}.tar.gz"
 
         if archive_path.exists():
-            print("Archive already downloaded.")
+            print(f"Archive {disc_id} already downloaded.")
         else:
             print(f"Downloading OASIS {disc_id} dataset")
             try:

@@ -1,4 +1,14 @@
 import numpy as np
+import joblib   # Used to save models 
+import matplotlib.pyplot as plt
+import seaborn as sns   # Used to plot heatmap
+import json # Used to access patients dataset 
+import os
+import sys 
+
+from data_download import download_oasis
+from preprocessing import preprocess_all
+
 from pathlib import Path
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -8,11 +18,8 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.svm import SVC
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import accuracy_score, f1_score, roc_auc_score, classification_report, confusion_matrix
-import joblib   # Used to save models 
-import matplotlib.pyplot as plt
-import seaborn as sns   # Used to plot heatmap
-import json # Used to access patients dataset 
-import os
+from sklearn.model_selection import GridSearchCV, StratifiedKFold
+
 
 def load_dataset(processed_dir, dataset_file):
     with open(dataset_file) as f:
@@ -37,7 +44,7 @@ def load_dataset(processed_dir, dataset_file):
     y = np.array(y)  
     return X, y
 
-def get_models(n_components=0.95):
+def get_models():
     models = {}
 
     models["LogReg"] = Pipeline([
@@ -49,11 +56,29 @@ def get_models(n_components=0.95):
         ("clf", RandomForestClassifier(n_estimators=200, random_state=42))
     ])
 
-    models["SVM_PCA"] = Pipeline([
+    svm = Pipeline([
         ("scaler", StandardScaler()),
-        ("pca", PCA(n_components)),
-        ("clf", SVC(kernel="rbf", probability=True, random_state=42))
+        ("pca", PCA()),
+        ("svm", SVC())
     ])
+    
+    param_grid = {
+                'pca__n_components': np.arange(0.1, 0.99, 0.1),
+                'svm__C': [0.1, 1, 10, 100],
+                'svm__gamma': ['scale', 'auto', 0.001, 0.0001],
+                'svm__kernel': ['rbf'],
+                'svm__class_weight': ['balanced'],
+                'svm__random_state': [42],
+                'svm__probability' : [True]
+            }
+
+    models["GridSVM_PCA"] = GridSearchCV(
+        svm,
+        param_grid,
+        scoring='accuracy',
+        n_jobs=-1,
+        verbose=0
+    )            
 
     return models
 
@@ -65,6 +90,7 @@ def train_evaluate(X, y, models_to_run, save_models_dir, plot_dir, test_size=0.2
 
     for name, model in models_to_run.items():
         print(f"\nTraining {name}...")
+                  
         model.fit(X_train, y_train)
 
         # Predictions
@@ -100,8 +126,17 @@ def train_evaluate(X, y, models_to_run, save_models_dir, plot_dir, test_size=0.2
             joblib.dump(model, save_models_dir / f"{name}.joblib")
             print(f"Saved model {name} to {save_models_dir}")
 
-if __name__ == "__main__":
-    X, y = load_dataset("./output/processed", "./output/processed/dataset.json")
+if __name__ == "__main__": 
+    my_n_discs = None
+    if len(sys.argv) > 1:
+        my_n_discs = int(sys.argv[1])
+        my_n_discs = min(12, my_n_discs) # Oasis has only 12 discs of data 
+        
+    if my_n_discs is not None and my_n_discs > 0:    
+        download_oasis(n_discs=my_n_discs)
+        preprocess_all(n_discs=my_n_discs)
+    
+    X, y = load_dataset("./data/processed", "./data/processed/dataset.json")
 
     train_evaluate(
         X, y,

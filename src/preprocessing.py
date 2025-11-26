@@ -86,24 +86,41 @@ def preprocess_volume(volume, target_shape=(128, 128, 128)):
     return slice_2d
 
 
-def preprocess_all(data_raw_dir="./data/raw/disc1", output_dir="./output/processed"):
-    os.makedirs(output_dir, exist_ok=True)
-
-    subjects = sorted([d for d in Path(data_raw_dir).glob("OAS1_*") if d.is_dir()])
+def preprocess_all(n_discs=2, data_raw_dir="./data/raw/", processed_dir="./data/processed"):
+    os.makedirs(processed_dir, exist_ok=True)
+    
+    subjects = []
+    for disc_id in range(1, n_discs+1):
+        disc_dir = os.path.join(data_raw_dir, f"disc{disc_id}")
+        subjects.extend(sorted([d for d in Path(disc_dir).glob("OAS1_*") if d.is_dir()]))
+        
     dataset = []
 
     for subject_dir in tqdm(subjects, desc="Processing subjects"):
         session_name = subject_dir.name  # Ex. OAS1_0039_MR1
         txt_path = subject_dir / f"{session_name}.txt"
-
-        if not txt_path.exists():
-            print(f"\nCouldn't find the txt file for patient {session_name}")
-            continue
-
+        
+        out_path = Path(processed_dir) / f"{session_name}.npy"
+        
         # Parse metadata to get label
         label = parse_metadata(txt_path)
         if label is None:
             #print(f"\nCouldn't extract label for patient {session_name}")
+            continue
+        
+        # Add entry to dataset index
+        dataset.append({
+            "id": session_name,
+            "path": str(out_path),
+            "label": label
+        })
+        
+        # Skip data already preprocessed 
+        if out_path.exists():           
+            continue
+
+        if not txt_path.exists():
+            print(f"\nCouldn't find the txt file for patient {session_name}")
             continue
 
         # RAW folder
@@ -122,18 +139,10 @@ def preprocess_all(data_raw_dir="./data/raw/disc1", output_dir="./output/process
         slice_2d = preprocess_volume(volume)
 
         # Save slice
-        out_path = Path(output_dir) / f"{session_name}.npy"
         np.save(out_path, slice_2d)
 
-        # Add entry to dataset index
-        dataset.append({
-            "id": session_name,
-            "path": str(out_path),
-            "label": label
-        })
-
     # Save dataset.json
-    with open(Path(output_dir) / "dataset.json", "w") as f:
+    with open(Path(processed_dir) / "dataset.json", "w") as f:
         json.dump(dataset, f, indent=2)
 
     print(f"Done! Saved {len(dataset)} subjects.")
