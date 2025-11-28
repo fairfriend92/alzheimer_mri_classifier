@@ -2,6 +2,7 @@ import numpy as np
 import joblib   # Used to save models 
 import matplotlib.pyplot as plt
 import seaborn as sns   # Used to plot heatmap
+import pandas as pd
 import json # Used to access patients dataset 
 import os
 import sys 
@@ -22,8 +23,14 @@ from sklearn.model_selection import GridSearchCV, StratifiedKFold
 
 
 def load_dataset(processed_dir, dataset_file):
-    with open(dataset_file) as f:
-        dataset = json.load(f)
+    print("Loading dataset...")
+    
+    try:
+        with open(dataset_file) as f:
+            dataset = json.load(f)
+    except FileNotFoundError:
+        print(f"Error: {dataset_file} not found")
+        sys.exit(1)  
 
     X = []
     y = []
@@ -31,7 +38,11 @@ def load_dataset(processed_dir, dataset_file):
     for dict in dataset:
         subject_id = dict["id"]        
         npy_file = os.path.join(processed_dir, f"{subject_id}.npy")
-        slice_2d = np.load(npy_file)        
+        try:
+            slice_2d = np.load(npy_file)
+        except FileNotFoundError:
+            print(f"Error: {npy_file} not found")
+            sys.exit(1)        
         X.append(slice_2d)
         y.append(dict["label"])
 
@@ -77,12 +88,14 @@ def get_models():
         param_grid,
         scoring='accuracy',
         n_jobs=-1,
-        verbose=0
+        verbose=0,        
+        cv=5
     )            
 
     return models
 
-def train_evaluate(X, y, models_to_run, save_models_dir, plot_dir, test_size=0.2, random_state=42):       
+def train_evaluate(X, y, models_to_run, save_models_dir, plot_dir, df_dir, 
+                   test_size=0.2, random_state=42):       
     # Split
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=test_size, random_state=random_state, stratify=y
@@ -92,6 +105,24 @@ def train_evaluate(X, y, models_to_run, save_models_dir, plot_dir, test_size=0.2
         print(f"\nTraining {name}...")
                   
         model.fit(X_train, y_train)
+        
+        # Create and print datafram with grid results 
+        if name == "GridSVM_PCA":
+            results_df = pd.DataFrame(model.cv_results_)
+            cols_of_interest = [
+                'params', 
+                'mean_test_score', 
+                'std_test_score', 
+                'rank_test_score'
+            ]
+            summary_df = results_df[cols_of_interest].sort_values('rank_test_score')
+            df_dir = Path(df_dir)
+            df_dir.mkdir(parents=True, exist_ok=True)
+            df_file = os.path.join(df_dir, "grid_svm_df.csv")
+            summary_df.to_csv(df_file, 
+                  index=False, 
+                  float_format='%.6f',  
+                  encoding='utf-8')
 
         # Predictions
         y_pred = model.predict(X_test)
@@ -142,5 +173,6 @@ if __name__ == "__main__":
         X, y,
         models_to_run=get_models(),
         save_models_dir="./output/models",
-        plot_dir="./output/plots"
+        plot_dir="./output/plots",
+        df_dir="./output/dataframes"
     )
