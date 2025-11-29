@@ -18,7 +18,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.svm import SVC
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import accuracy_score, f1_score, roc_auc_score, classification_report, confusion_matrix
+from sklearn.metrics import accuracy_score, f1_score, roc_auc_score, roc_curve, classification_report, confusion_matrix
 from sklearn.model_selection import GridSearchCV, StratifiedKFold
 
 
@@ -127,6 +127,10 @@ def train_evaluate(X, y, models_to_run, save_models_dir, plot_dir, df_dir,
         # Predictions
         y_pred = model.predict(X_test)
         y_prob = model.predict_proba(X_test)[:, 1]
+        
+        # For SVM PCA inverts probabilities between the two classes 
+        if name == "GridSVM_PCA":
+            y_prob = 1 - y_prob
 
         # Metrics
         acc = accuracy_score(y_test, y_pred)
@@ -148,6 +152,21 @@ def train_evaluate(X, y, models_to_run, save_models_dir, plot_dir, df_dir,
             plt.xlabel("Predicted")
             plt.ylabel("True")
             plt.savefig(plot_dir / f"confusion_matrix_{name}.png")
+            plt.close()
+            
+        # ROC Curve
+        fpr, tpr, thresholds = roc_curve(y_test, y_prob)
+        if plot_dir:
+            plt.figure(figsize=(6,6))
+            plt.plot(fpr, tpr, label=f"AUC = {auc:.4f}")
+            plt.plot([0, 1], [0, 1], linestyle="--")
+            
+            plt.title(f"ROC Curve - {name}")
+            plt.xlabel("False Positive Rate")
+            plt.ylabel("True Positive Rate")
+            plt.legend(loc="lower right")
+
+            plt.savefig(plot_dir / f"roc_{name}.png")
             plt.close()
 
         # Save model

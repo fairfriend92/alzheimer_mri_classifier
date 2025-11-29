@@ -2,3 +2,8 @@ scikit-learn>=1.2
 numpy
 nibabel
 tqdm
+matplotlib
+seaborn
+pandas
+joblib
+scipy
